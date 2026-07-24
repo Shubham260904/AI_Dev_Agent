@@ -15,6 +15,8 @@
 ## 🌟 Key Highlights
 
 - **🧠 LangGraph Workflow Orchestration**: Dynamic DAG state machine connecting multi-stage planning, intelligent routing, specialized execution nodes, and reflection-driven self-healing loops.
+- **💾 Production-Grade Persistent Memory System**: SQLite-backed experience engine enforcing SOLID principles. Retains structured task records and repair experiences across sessions, retrieving past successes to enrich planning and error fix synthesis.
+- **⏱️ Automated Checkpoint & Crash Recovery**: `CheckpointManager` captures state & workspace snapshots automatically at critical lifecycle stages (`PLANNING_COMPLETE`, `ROUTING_COMPLETE`, `CODE_GENERATED`, `EXECUTION_COMPLETE`, `FIX_SUCCESSFUL`, `FINAL_COMPLETION`), providing zero-data-loss crash recovery and step rollbacks.
 - **🔀 Specialized Multi-Engine Architecture**: Dedicated execution pipelines optimized for Python CLI tools, compiled binaries (C, C++, Rust, Go, Java), and web services (FastAPI, Flask, Streamlit).
 - **🛡️ Dual-Layer Execution Engine**: Host-level process isolation with strict allow-lists and cross-platform command normalization, plus full **Docker Sandbox** container isolation for zero-trust code execution.
 - **🔄 Autonomous Self-Healing & Reflection**: Integrated AST & error stack-trace analysis (`ErrorAnalyzer`) with LLM-powered patch generation (`FixGenerator`) and automatic replanning escalation.
@@ -187,6 +189,18 @@ Ai_Dev_Agent/
 │   │       ├── compiled_executor.py # C/C++/Rust/Go/Java build executor
 │   │       └── web_executor.py      # FastAPI/Flask server executor & probe
 │   │
+│   ├── checkpoint/            # Checkpoint & Crash Recovery System (SOLID Architecture)
+│   │   ├── checkpoint_manager.py # Checkpoint facade, recovery & step rollback engine
+│   │   ├── file_checkpoint_storage.py # Disk JSON storage implementation
+│   │   ├── models.py          # CheckpointRecord & CheckpointStage schemas
+│   │   └── storage_interface.py # Abstract Base Class for swappable storage backends
+│   │
+│   ├── memory/                # Persistent Memory System (SOLID Architecture)
+│   │   ├── memory_manager.py  # Primary memory facade & prompt context builder
+│   │   ├── models.py          # Structured Pydantic task & repair data models
+│   │   ├── sqlite_storage.py  # SQLite cross-session storage & search engine
+│   │   └── storage_interface.py # Abstract Base Class for swappable storage backends
+│   │
 │   ├── tools/
 │   │   ├── code_generator.py  # LLM code synthesis engine
 │   │   ├── docker_sandbox.py  # Containerized Docker execution sandbox
@@ -199,6 +213,10 @@ Ai_Dev_Agent/
 │   │
 │   └── utils/
 │       └── json_parser.py     # Robust JSON extractor for LLM responses
+│
+├── tests/
+│   ├── test_checkpoint.py     # Checkpoint & Recovery System test suite
+│   └── test_memory.py         # Persistent Memory unit & integration test suite
 │
 ├── mcp_servers/               # Model Context Protocol server implementations
 │   ├── filesystem_mcp.py
@@ -216,6 +234,7 @@ Ai_Dev_Agent/
 - **LLM Runtime**: Ollama (`langchain-ollama`)
 - **Web UI Engine**: Streamlit (Obsidian Glassmorphism Theme)
 - **Validation & Data**: Pydantic v2
+- **Persistence & Storage**: SQLite3, File Checkpoint Storage, Abstract Storage Interfaces (SOLID)
 - **Supported Toolchains**: Python (Pip, Pytest), C/C++ (GCC/G++), Rust (`rustc`/`cargo`), Go, Java (JDK), Node.js
 - **Web Frameworks**: FastAPI, Flask, Streamlit
 - **Isolation & Safety**: Docker Engine API / CLI
@@ -230,9 +249,10 @@ Ai_Dev_Agent/
 - [x] Streamlit web dashboard with interactive simulation & web lab
 - [x] Error analysis & automated self-healing fix generator
 - [x] Isolated Docker Sandbox execution backend
+- [x] Persistent Memory System with cross-session retrieval & learning
+- [x] Automated Checkpoint & Recovery System with step rollbacks
 - [ ] Model Context Protocol (MCP) tool integration
 - [ ] Multi-agent peer debate & architecture code reviews
-- [ ] Long-term memory & project history persistence
 
 ---
 

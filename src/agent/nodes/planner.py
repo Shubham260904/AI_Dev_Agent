@@ -152,9 +152,17 @@ def planner_node(state: AgentState) -> dict:
     if not requirement:
         return _failed_plan("Planner Node: FAILED — no requirement provided")
 
+    # ── Persistent Memory Retrieval ──────────────────────────────────────
+    from src.memory.memory_manager import MemoryManager
+    memory_mgr = MemoryManager()
+    past_tasks = memory_mgr.search_previous_tasks(query=requirement, limit=3)
+    memory_context = memory_mgr.format_tasks_for_prompt(past_tasks)
+    if memory_context:
+        logger.info(f"Planner Memory: Retrieved {len(past_tasks)} past task experience(s)")
+
     feedback = (state.get("plan_feedback") or "").strip()
     existing_plan: List[str] = list(state.get("plan", []) or [])
-    user_message = _build_user_message(requirement, feedback, existing_plan)
+    user_message = _build_user_message(requirement, feedback, existing_plan, memory_context)
 
     try:
         response = llm.invoke([
@@ -182,7 +190,20 @@ def planner_node(state: AgentState) -> dict:
         log_message += f" Rationale: {plan_data['rationale']}"
     logger.info("✓ %s", log_message)
 
-    return {
+    # ── Persistent Task Memory Save ──────────────────────────────────────
+    task_kwargs = {
+        "task_description": requirement,
+        "language": plan_data["language"],
+        "completion_status": "IN_PROGRESS",
+    }
+    existing_task_id = state.get("task_id")
+    if existing_task_id:
+        task_kwargs["task_id"] = existing_task_id
+    task_record = memory_mgr.save_task(task_kwargs)
+
+    state_delta = {
+        "task_id": task_record.task_id,
+        "memory_context": memory_context,
         "plan": plan_data["steps"],
         "project_type": plan_data["project_type"],
         "language": plan_data["language"],
@@ -197,6 +218,21 @@ def planner_node(state: AgentState) -> dict:
         "plan_feedback": None,
     }
 
+    # ── Automatic Checkpoint Save ────────────────────────────────────────
+    try:
+        from src.checkpoint.checkpoint_manager import CheckpointManager
+        from src.checkpoint.models import CheckpointStage
+        merged_state = {**state, **state_delta}
+        CheckpointManager().save_checkpoint(
+            task_id=task_record.task_id,
+            stage=CheckpointStage.PLANNING_COMPLETE.value,
+            state=merged_state,
+        )
+    except Exception as cp_err:
+        logger.debug("Checkpoint PLANNING_COMPLETE skipped: %s", cp_err)
+
+    return state_delta
+
 
 # ---------------------------------------------------------------------------
 # User message
@@ -206,12 +242,17 @@ def _build_user_message(
     requirement: str,
     feedback: str,
     existing_plan: List[str],
+    memory_context: str = "",
 ) -> str:
-    """Build the user message with toolchain context and any replanning feedback."""
-    parts = [
+    """Build the user message with toolchain context, memory context, and replanning feedback."""
+    parts = []
+    if memory_context:
+        parts.append(memory_context)
+
+    parts.extend([
         get_planner_context(),
         f"REQUIREMENT TO ANALYZE:\n{requirement}",
-    ]
+    ])
 
     existing_files = list_created_files()
     if existing_files:

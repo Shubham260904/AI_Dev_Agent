@@ -87,10 +87,25 @@ def router_node(state: AgentState) -> dict:
     log_msg = f"Router: route='{route}' — {reason}"
     logger.info(log_msg)
 
-    return {
+    delta = {
         "route": route,
         "logs": [log_msg],
     }
+
+    try:
+        from src.checkpoint.checkpoint_manager import CheckpointManager
+        from src.checkpoint.models import CheckpointStage
+        task_id = state.get("task_id") or "default_task"
+        merged_state = {**state, **delta}
+        CheckpointManager().save_checkpoint(
+            task_id=task_id,
+            stage=CheckpointStage.ROUTING_COMPLETE.value,
+            state=merged_state,
+        )
+    except Exception as cp_err:
+        logger.debug("Checkpoint ROUTING_COMPLETE skipped: %s", cp_err)
+
+    return delta
 
 
 # ---------------------------------------------------------------------------

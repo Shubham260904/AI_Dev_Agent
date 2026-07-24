@@ -15,7 +15,7 @@ Fields fall into 3 categories:
 
 from __future__ import annotations
 
-from typing import List, Optional, TypedDict
+from typing import Any, Dict, List, Optional, TypedDict
 
 
 class AgentState(TypedDict, total=False):
@@ -29,6 +29,11 @@ class AgentState(TypedDict, total=False):
     # ─── Inputs ──────────────────────────────────────────────────────────
     requirement: str                # The user's natural-language requirement
     user_feedback: Optional[str]    # Manual feedback from human-in-the-loop
+
+    # ─── Memory ──────────────────────────────────────────────────────────
+    task_id: Optional[str]          # Unique memory task identifier
+    framework: Optional[str]        # Detected framework (e.g. fastapi, flask)
+    memory_context: Optional[str]   # Formatted memory context retrieved from past tasks
 
     # ─── Planner outputs ─────────────────────────────────────────────────
     plan: List[str]                          # Ordered list of step descriptions
@@ -48,6 +53,7 @@ class AgentState(TypedDict, total=False):
     logs: List[str]                 # Human-readable execution trace
     retry_count: int                # How many times current step has been retried
     last_error: Optional[str]       # Last error message (cleared on success)
+    root_cause_analysis: Optional[Dict[str, Any]]  # Structured root cause payload
 
     # ─── Control flags ───────────────────────────────────────────────────
     is_complete: bool               # True when graph should terminate

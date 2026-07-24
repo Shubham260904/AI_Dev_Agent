@@ -28,6 +28,7 @@ from src.tools.code_generator import generate_execution_plan
 from src.tools.error_analyzer import analyze_execution_failure
 from src.tools.file_manager import create_or_update_file
 from src.tools.fix_generator import apply_fixes, generate_fixes
+from src.tools.root_cause_analyzer import analyze_root_cause
 
 logger = logging.getLogger(__name__)
 
@@ -338,13 +339,30 @@ def build_success_delta(
         f"Files: {result.files_created or 'none'}"
     )
 
+    task_id = state_basics.get("task_id") or "default_task"
+
     if is_done:
         final_status = (
             STATUS_SUCCESS if not state_basics["prior_last_error"]
             else STATUS_FAILED
         )
         log(f"All steps complete. final_status={final_status}")
-        return make_delta(
+
+        if state_basics.get("task_id"):
+            try:
+                from src.memory.memory_manager import MemoryManager
+                mem_mgr = MemoryManager()
+                task_rec = mem_mgr.load_task(state_basics["task_id"])
+                if task_rec:
+                    task_rec.completion_status = final_status.upper()
+                    task_rec.generated_files = merged_files
+                    task_rec.execution_logs = state_basics["existing_logs"] + new_logs
+                    task_rec.touch()
+                    mem_mgr.save_task(task_rec)
+            except Exception as mem_err:
+                logger.debug("Memory update on completion skipped: %s", mem_err)
+
+        delta = make_delta(
             logs=state_basics["existing_logs"] + new_logs,
             files=merged_files,
             current_step=new_step,
@@ -355,8 +373,21 @@ def build_success_delta(
             final_status=final_status,
         )
 
+        try:
+            from src.checkpoint.checkpoint_manager import CheckpointManager
+            from src.checkpoint.models import CheckpointStage
+            CheckpointManager().save_checkpoint(
+                task_id=task_id,
+                stage=CheckpointStage.FINAL_COMPLETION.value,
+                state=delta,
+            )
+        except Exception as cp_err:
+            logger.debug("Checkpoint FINAL_COMPLETION skipped: %s", cp_err)
+
+        return delta
+
     # Mid-plan success: clear error, advance, continue
-    return make_delta(
+    delta = make_delta(
         logs=state_basics["existing_logs"] + new_logs,
         files=merged_files,
         current_step=new_step,
@@ -365,6 +396,20 @@ def build_success_delta(
         plan_feedback=None,
         is_complete=False,
     )
+
+    try:
+        from src.checkpoint.checkpoint_manager import CheckpointManager
+        from src.checkpoint.models import CheckpointStage
+        stage_name = CheckpointStage.CODE_GENERATED.value if result.files_created else CheckpointStage.EXECUTION_COMPLETE.value
+        CheckpointManager().save_checkpoint(
+            task_id=task_id,
+            stage=stage_name,
+            state=delta,
+        )
+    except Exception as cp_err:
+        logger.debug("Checkpoint execution skipped: %s", cp_err)
+
+    return delta
 
 
 # ---------------------------------------------------------------------------
@@ -403,9 +448,11 @@ def handle_step_failure(
     logs.append(f"--- ERROR RECOVERY (attempt {retry_count}/{MAX_RETRIES}) ---")
     logger.info("Error recovery attempt %d/%d", retry_count, MAX_RETRIES)
 
-    # Step 1: Analyze the error
+    # Step 1: Analyze the error via Error Analyzer & Root Cause Analyzer
     error_analysis: Optional[Dict[str, Any]] = None
-    if stdout or stderr:
+    rca: Optional[Dict[str, Any]] = None
+
+    if stdout or stderr or error_msg:
         try:
             error_analysis = analyze_execution_failure(stdout, stderr, command)
             logs.append(
@@ -416,17 +463,36 @@ def handle_step_failure(
             logger.exception("Error analyzer crashed")
             logs.append(f"Error Analyzer crashed: {exc}")
 
-    # Step 2: Try a fix if safe
+        try:
+            rca = analyze_root_cause(
+                error_analysis=error_analysis,
+                stdout=stdout,
+                stderr=stderr,
+                command=command,
+                file_path=file_path,
+                code_context=file_content,
+            )
+            logs.append(
+                f"Root Cause Analyzer: type='{rca.get('error_type')}' "
+                f"confidence={rca.get('confidence')} "
+                f"root_cause='{rca.get('root_cause')}'"
+            )
+        except Exception as exc:
+            logger.exception("Root Cause Analyzer crashed")
+            logs.append(f"Root Cause Analyzer crashed: {exc}")
+
+    # Step 2: Try a fix if safe using Root Cause Analyzer JSON
     fix_attempted = False
+    is_recoverable = error_analysis.get("is_recoverable", True) if error_analysis else True
     if (
-        error_analysis
-        and error_analysis.get("is_recoverable")
+        rca
+        and is_recoverable
         and retry_count <= MAX_FIX_ATTEMPTS_PER_STEP
     ):
         fix_attempted = True
         try:
             fix_plan = generate_fixes(
-                error_analysis,
+                rca,
                 code_context=file_content[:2000],
                 file_path=file_path,
             )
@@ -442,6 +508,7 @@ def handle_step_failure(
                     current_step=current_step,
                     retry_count=retry_count,
                     last_error=error_msg,
+                    root_cause_analysis=rca,
                     is_complete=False,
                 )
         except Exception as exc:
@@ -450,7 +517,7 @@ def handle_step_failure(
 
     # Step 3: Escalate or retry
     if retry_count >= MAX_RETRIES:
-        feedback = build_plan_feedback(step_description, error_msg, error_analysis)
+        feedback = build_plan_feedback(step_description, error_msg, error_analysis, rca)
         logs.append(
             f"✗ Step {current_step + 1} failed after {MAX_RETRIES} attempts. "
             "Escalating to planner."
@@ -461,6 +528,7 @@ def handle_step_failure(
             current_step=current_step,
             retry_count=retry_count,
             last_error=error_msg,
+            root_cause_analysis=rca,
             plan_feedback=feedback,
             is_complete=False,
         )
@@ -475,6 +543,7 @@ def handle_step_failure(
         current_step=current_step,
         retry_count=retry_count,
         last_error=error_msg,
+        root_cause_analysis=rca,
         is_complete=False,
     )
 
@@ -482,16 +551,22 @@ def handle_step_failure(
 def build_plan_feedback(
     step_description: str,
     error_msg: str,
-    error_analysis: Optional[Dict[str, Any]],
+    error_analysis: Optional[Dict[str, Any]] = None,
+    root_cause_analysis: Optional[Dict[str, Any]] = None,
 ) -> str:
     """
     Compose a structured message for the planner to replan from.
 
-    Includes error type, severity, root cause, and suggested fix when
-    available — gives the planner concrete signal to work with.
+    Includes error category, root cause, and suggested fix strategy.
     """
     parts = [f"Step '{step_description}' failed: {error_msg}"]
-    if error_analysis:
+    if root_cause_analysis:
+        parts.append(
+            f"Root cause category: {root_cause_analysis.get('error_type')}; "
+            f"root cause: {root_cause_analysis.get('root_cause')}; "
+            f"strategy: {root_cause_analysis.get('recommended_fix_strategy')}."
+        )
+    elif error_analysis:
         parts.append(
             f"Error type: {error_analysis.get('error_type')}; "
             f"severity: {error_analysis.get('severity')}; "

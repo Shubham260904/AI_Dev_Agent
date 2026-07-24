@@ -1133,10 +1133,27 @@ def _run_agent_with_live_stepper(initial_state: AgentState, active_ws: Path) -> 
 
 
 def _render_stepwise_timeline(result: dict) -> None:
-    st.markdown("### ⚡ Step-by-Step Execution Breakdown")
+    st.markdown("### ⚡ Step-by-Step Execution Breakdown & Checkpoint Badges")
     plan = result.get("plan", []) or []
     logs = result.get("logs", []) or []
+    files = result.get("files", []) or []
     route = result.get("route", "simple")
+    is_complete = result.get("is_complete", False) and not result.get("last_error")
+
+    # Render Checkpoint Badges
+    badge_col1, badge_col2, badge_col3 = st.columns(3)
+    with badge_col1:
+        st.markdown("<span class='status-pill status-success'>✓ Planning Complete</span>", unsafe_allow_html=True)
+    with badge_col2:
+        code_badge = "status-success" if files else "status-pending"
+        code_label = "✓ Code Generated" if files else "⏳ Code Generation Pending"
+        st.markdown(f"<span class='status-pill {code_badge}'>{code_label}</span>", unsafe_allow_html=True)
+    with badge_col3:
+        exec_badge = "status-success" if is_complete else "status-pending"
+        exec_label = "✓ Execution Complete" if is_complete else "⏳ Execution Pending"
+        st.markdown(f"<span class='status-pill {exec_badge}'>{exec_label}</span>", unsafe_allow_html=True)
+
+    st.markdown("<div style='margin-top: 14px;'></div>", unsafe_allow_html=True)
 
     executor_logs = [l for l in logs if "EXECUTOR" in l or "Step" in l or "verified" in l.lower()]
 
@@ -1146,7 +1163,7 @@ def _render_stepwise_timeline(result: dict) -> None:
     <div style='margin-bottom: 1.2rem; border-left: 3px solid #fbbf24; padding-left: 14px;'>
         <div style='display: flex; align-items: center; justify-content: space-between;'>
             <h4 style='margin: 0; color: #fbbf24;'>🧭 Stage 1: Architectural Planning</h4>
-            <span class='status-pill status-success'>Completed</span>
+            <span class='status-pill status-success'>✓ Planning Complete</span>
         </div>
         <p style='color: #94a3b8; font-size: 0.85rem; margin: 4px 0;'>
             Analyzed requirement and structured <b>{len(plan)} execution steps</b>.
@@ -1176,7 +1193,7 @@ def _render_stepwise_timeline(result: dict) -> None:
         <div style='margin-bottom: 1rem; border-left: 3px solid #7c3aed; padding-left: 14px;'>
             <div style='display: flex; align-items: center; justify-content: space-between;'>
                 <h4 style='margin: 0; color: #c4b5fd;'>⚡ Step {i}: {step_text[:65]}</h4>
-                <span class='status-pill status-success'>Done</span>
+                <span class='status-pill status-success'>✓ Step Complete</span>
             </div>
             <div style='color: #94a3b8; font-size: 0.82rem; font-family: monospace; margin-top: 4px;'>
                 {log_snippet}

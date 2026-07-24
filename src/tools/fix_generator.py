@@ -25,12 +25,14 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Callable, Dict, List, Optional, Tuple
 
+# pyrefly: ignore [missing-import]
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from src.agent.config import llm
 from src.tools.error_analyzer import analyze_execution_failure
 from src.tools.execution_manager import execute_command
 from src.tools.file_manager import create_or_update_file, delete_file
+from src.tools.root_cause_analyzer import analyze_root_cause
 from src.utils.json_parser import extract_json_object
 
 logger = logging.getLogger(__name__)
@@ -169,23 +171,26 @@ Rules:
 # ---------------------------------------------------------------------------
 
 def generate_fixes(
-    error_analysis: Dict,
+    root_cause_analysis: Dict,
     code_context: str = "",
     file_path: str = "",
 ) -> Dict:
-    """Generate a validated fix plan for the given error analysis."""
-    if not isinstance(error_analysis, dict) or not error_analysis:
-        raise ValueError("error_analysis must be a non-empty dict")
+    """
+    Generate a validated fix plan for the given Root Cause Analysis JSON payload.
+    Consumes structured Root Cause Analysis instead of raw logs.
+    """
+    if not isinstance(root_cause_analysis, dict) or not root_cause_analysis:
+        raise ValueError("root_cause_analysis must be a non-empty dict")
 
     logger.info(
-        "Generating fixes (type=%s severity=%s)",
-        error_analysis.get("error_type"),
-        error_analysis.get("severity"),
+        "Generating fixes (type=%s confidence=%s)",
+        root_cause_analysis.get("error_type"),
+        root_cause_analysis.get("confidence"),
     )
 
-    fallback = _build_fallback_plan(error_analysis)
+    fallback = _build_fallback_plan(root_cause_analysis)
 
-    llm_plan = _call_llm(error_analysis, code_context, file_path)
+    llm_plan = _call_llm(root_cause_analysis, code_context, file_path)
     if llm_plan is None:
         logger.info("LLM unavailable; using deterministic fallback")
         return fallback.to_dict()
@@ -254,6 +259,7 @@ def auto_fix_and_retry(
     code_context: str = "",
     file_path: str = "",
     on_escalation: Optional[Callable[[Dict], None]] = None,
+    task_id: str = "",
 ) -> Tuple[bool, str, str, List[Dict]]:
     """
     Run a command and auto-fix failures up to `max_retries` times.
@@ -272,6 +278,14 @@ def auto_fix_and_retry(
             return True, last_stdout, last_stderr, history
 
         analysis = analyze_execution_failure(last_stdout, last_stderr, command)
+        rca = analyze_root_cause(
+            error_analysis=analysis,
+            stdout=last_stdout,
+            stderr=last_stderr,
+            command=command,
+            file_path=file_path,
+            code_context=code_context,
+        )
         fingerprint = _fingerprint(analysis)
 
         if fingerprint == last_fingerprint:
@@ -284,7 +298,7 @@ def auto_fix_and_retry(
             _escalate(on_escalation, analysis, history, "non_recoverable")
             return False, last_stdout, last_stderr, history
 
-        plan = generate_fixes(analysis, code_context, file_path)
+        plan = generate_fixes(rca, code_context, file_path)
         ok, applied, errors = apply_fixes(plan)
 
         history.append({
@@ -295,6 +309,33 @@ def auto_fix_and_retry(
             "errors": errors,
             "fingerprint": fingerprint,
         })
+
+        # Record repair experience in Persistent Memory Manager
+        try:
+            from src.memory.memory_manager import MemoryManager
+            MemoryManager().record_repair_attempt(
+                task_id=task_id if task_id else "global_repair",
+                error_message=analysis.get("error_message", ""),
+                error_type=analysis.get("error_type"),
+                fix_details={"plan": plan, "applied": applied, "errors": errors},
+                is_success=ok,
+            )
+        except Exception as mem_err:
+            logger.debug(f"Could not record repair attempt to MemoryManager: {mem_err}")
+
+        # Trigger FIX_SUCCESSFUL Checkpoint if repair succeeded
+        if ok:
+            try:
+                from src.checkpoint.checkpoint_manager import CheckpointManager
+                from src.checkpoint.models import CheckpointStage
+                CheckpointManager().save_checkpoint(
+                    task_id=task_id if task_id else "global_repair",
+                    stage=CheckpointStage.FIX_SUCCESSFUL.value,
+                    state={"last_error": None},
+                    metadata={"applied": applied, "command": command},
+                )
+            except Exception as cp_err:
+                logger.debug(f"Checkpoint FIX_SUCCESSFUL skipped: {cp_err}")
 
         if not ok:
             _escalate(on_escalation, analysis, history, "apply_failed")
@@ -313,25 +354,45 @@ def auto_fix_and_retry(
 # ---------------------------------------------------------------------------
 
 def _call_llm(
-    error_analysis: Dict,
+    root_cause_analysis: Dict,
     code_context: str,
     file_path: str,
 ) -> Optional[Dict]:
     """
-    Ask the LLM for a fix plan. Returns the parsed JSON object, or None if
-    the LLM call or parsing failed.
+    Ask the LLM for a fix plan using the structured Root Cause Analysis JSON payload.
     """
-    user_text = (
-        "Generate fixes for this error:\n\n"
-        f"Error Type: {error_analysis.get('error_type', 'Unknown')}\n"
-        f"Error Message: {error_analysis.get('error_message', '')}\n"
-        f"Root Cause: {error_analysis.get('root_cause', '')}\n"
-        f"Severity: {error_analysis.get('severity', 'major')}\n"
-        f"Affected Component: {error_analysis.get('affected_component', 'Unknown')}\n"
-        f"File Path: {file_path}\n\n"
-        f"Code Context:\n{code_context[:4000]}\n\n"
-        f"Suggested Fix Direction: {error_analysis.get('suggested_fix', '')}"
+    from src.memory.memory_manager import MemoryManager
+    memory_mgr = MemoryManager()
+    error_type = root_cause_analysis.get("error_type", "Unknown")
+    root_cause = root_cause_analysis.get("root_cause", "")
+    affected_files = root_cause_analysis.get("affected_files", [])
+    recommended_strategy = root_cause_analysis.get("recommended_fix_strategy", "")
+    
+    similar_repairs = memory_mgr.get_similar_repairs(
+        error_message=root_cause, error_type=error_type, limit=3
     )
+    repair_memory_context = memory_mgr.format_repairs_for_prompt(similar_repairs)
+    if repair_memory_context:
+        logger.info(f"Fix Generator Memory: Retrieved {len(similar_repairs)} past repair experience(s)")
+
+    parts = []
+    if repair_memory_context:
+        parts.append(repair_memory_context)
+
+    affected_str = ", ".join(affected_files) if affected_files else file_path
+
+    parts.append(
+        "Generate fixes based on this Root Cause Analysis payload:\n\n"
+        f"Error Type: {error_type}\n"
+        f"Root Cause: {root_cause}\n"
+        f"Confidence Score: {root_cause_analysis.get('confidence', 0.90)}\n"
+        f"Affected Files: {affected_str}\n"
+        f"Recommended Fix Strategy: {recommended_strategy}\n"
+        f"File Path: {file_path}\n\n"
+        f"Code Context:\n{code_context[:4000]}"
+    )
+
+    user_text = "\n\n".join(parts)
 
     try:
         response = llm.invoke([
@@ -489,17 +550,18 @@ def _run_command(fix: Fix, dry_run: bool) -> Tuple[bool, str]:
 # Deterministic fallback
 # ---------------------------------------------------------------------------
 
-def _build_fallback_plan(error_analysis: Dict) -> FixPlan:
+def _build_fallback_plan(root_cause_analysis: Dict) -> FixPlan:
     """
-    Build a deterministic fix plan for common errors without calling the LLM.
+    Build a deterministic fix plan for common errors using Root Cause Analysis payload.
     Used when the LLM is unavailable or its output is unusable.
     """
-    error_type = error_analysis.get("error_type", "UnknownError")
-    error_message = error_analysis.get("error_message", "")
+    error_type = root_cause_analysis.get("error_type", "Runtime Error")
+    root_cause = root_cause_analysis.get("root_cause", "")
+    rec_strategy = root_cause_analysis.get("recommended_fix_strategy", "")
 
-    # ModuleNotFoundError / ImportError → suggest pip install
-    if error_type in ("ModuleNotFoundError", "ImportError"):
-        match = re.search(r"No module named ['\"]([^'\"]+)['\"]", error_message)
+    # Import Error or Dependency Error → suggest pip install if module name found
+    if error_type in ("Import Error", "Dependency Error", "ModuleNotFoundError", "ImportError"):
+        match = re.search(r"(?:No module named|module|import|package)\s+['\"]?([A-Za-z0-9_\-]+)", f"{root_cause} {rec_strategy}", re.IGNORECASE)
         if match:
             module = match.group(1).split(".")[0]
             if PIP_NAME_RE.match(module):
@@ -516,14 +578,12 @@ def _build_fallback_plan(error_analysis: Dict) -> FixPlan:
                     confidence=75,
                 )
 
-    # For other error types we don't have safe deterministic actions.
-    # Return an empty plan with low confidence so the LLM (or caller) knows.
     confidence_by_type = {
-        "DependencyError": 15,
-        "PermissionError": 10,
-        "SyntaxError": 10,
-        "IndentationError": 10,
-        "PortInUseError": 20,
+        "Dependency Error": 15,
+        "Permission Error": 10,
+        "Syntax Error": 10,
+        "Compilation Error": 10,
+        "Configuration Error": 20,
     }
 
     return FixPlan(
