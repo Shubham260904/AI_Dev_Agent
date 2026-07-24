@@ -1,325 +1,249 @@
-# AI Dev Agent
+# ⚡ AI Dev Agent
 
-An autonomous software development agent built using LangGraph that transforms natural language requirements into executable software projects through intelligent planning, routing, execution, and validation.
+> **An Autonomous Software Engineering Platform & Executive Developer Workspace built with LangGraph, Streamlit, and Local LLMs.**
+
+[![Python](https://img.shields.io/badge/Python-3.11%2B-blue.svg)](https://www.python.org/)
+[![LangGraph](https://img.shields.io/badge/Orchestration-LangGraph-orange.svg)](https://github.com/langchain-ai/langgraph)
+[![Streamlit](https://img.shields.io/badge/UI-Streamlit-FF4B4B.svg)](https://streamlit.io/)
+[![Docker](https://img.shields.io/badge/Sandbox-Docker-2496ED.svg)](https://www.docker.com/)
+[![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+
+**AI Dev Agent** transforms high-level natural language requirements into fully functional, tested, and validated software projects. Moving beyond basic snippet generation, it orchestrates the full software engineering lifecycle—including intelligent planning, dynamic execution routing, self-healing code repair, containerized sandboxing, and interactive web/CLI application hosting.
 
 ---
 
-## Overview
+## 🌟 Key Highlights
 
-AI Dev Agent explores the concept of autonomous software engineering by combining Large Language Models with workflow orchestration. The system accepts a user requirement, generates a structured implementation plan, determines the most appropriate execution strategy, builds the project, validates the output, and provides execution feedback.
-
-The architecture is designed to move beyond simple code generation and demonstrate how AI agents can participate in a larger portion of the software development lifecycle.
+- **🧠 LangGraph Workflow Orchestration**: Dynamic DAG state machine connecting multi-stage planning, intelligent routing, specialized execution nodes, and reflection-driven self-healing loops.
+- **🔀 Specialized Multi-Engine Architecture**: Dedicated execution pipelines optimized for Python CLI tools, compiled binaries (C, C++, Rust, Go, Java), and web services (FastAPI, Flask, Streamlit).
+- **🛡️ Dual-Layer Execution Engine**: Host-level process isolation with strict allow-lists and cross-platform command normalization, plus full **Docker Sandbox** container isolation for zero-trust code execution.
+- **🔄 Autonomous Self-Healing & Reflection**: Integrated AST & error stack-trace analysis (`ErrorAnalyzer`) with LLM-powered patch generation (`FixGenerator`) and automatic replanning escalation.
+- **🎨 Executive Web Dashboard (`app.py`)**: Production-grade Streamlit suite featuring an Obsidian Glassmorphism UI, real-time DAG event streaming, 50+ prompt templates library, host toolkit matrix detection, interactive stdin console simulator, and live iFrame/API endpoint tester.
+- **💻 Full-Featured CLI Mode (`main.py`)**: Command-line control with interactive prompts, proof-of-verification logging, ASCII tables, and quiet/verbose trace modes.
 
 ---
 
-## Architecture
+## 🏗️ System Architecture
 
 ```text
-                User Requirement
-                        │
-                        ▼
-               ┌─────────────────┐
-               │  Planner Node   │
-               └────────┬────────┘
-                        │
-                        ▼
-               ┌─────────────────┐
-               │   Router Node   │
-               └────────┬────────┘
-                        │
-      ┌─────────────────┼─────────────────┐
-      │                 │                 │
-      ▼                 ▼                 ▼
-┌────────────┐   ┌────────────┐   ┌────────────┐
-│  Simple    │   │ Compiled   │   │    Web     │
-│ Executor   │   │ Executor   │   │ Executor   │
-└─────┬──────┘   └─────┬──────┘   └─────┬──────┘
-      │                │                │
-      └────────────────┴────────────────┘
-                        │
-                        ▼
-               ┌─────────────────┐
-               │   Critic Node   │
-               └────────┬────────┘
-                        │
-                        ▼
-               ┌─────────────────┐
-               │ Toolchain Check │
-               └─────────────────┘
+                                  ┌────────────────────────┐
+                                  │    User Requirement    │
+                                  │   (Web Dashboard/CLI)  │
+                                  └───────────┬────────────┘
+                                              │
+                                              ▼
+                                   ┌──────────────────────┐
+                                   │     Planner Node     │
+                                   └──────────┬───────────┘
+                                              │
+                                              ▼
+                                   ┌──────────────────────┐
+                                   │     Router Node      │
+                                   └──────────┬───────────┘
+                                              │
+                    ┌─────────────────────────┼─────────────────────────┐
+                    │                         │                         │
+                    ▼                         ▼                         ▼
+         ┌───────────────────┐     ┌───────────────────┐     ┌───────────────────┐
+         │  Simple Executor  │     │ Compiled Executor │     │   Web Executor    │
+         │  (Scripts / CLI)  │     │(C/C++/Rust/Go/Java│     │(FastAPI/Flask/etc)│
+         └──────────┬────────┘     └──────────┬────────┘     └──────────┬────────┘
+                    │                         │                         │
+                    └─────────────────────────┼─────────────────────────┘
+                                              │
+                                              ▼
+                                 ┌──────────────────────────┐
+                                 │   Execution & Sandbox    │
+                                 │ (Host / Docker Container)│
+                                 └────────────┬─────────────┘
+                                              │
+                                   [ Error / Validation ]
+                                              │
+                                              ▼
+                                 ┌──────────────────────────┐
+                                 │ Self-Healing & Reflection│
+                                 │(ErrorAnalyzer & FixGen)  │
+                                 └────────────┬─────────────┘
+                                              │
+                                              ▼
+                                 ┌──────────────────────────┐
+                                 │   Live Output & Verification│
+                                 │  (Interactive Lab / API) │
+                                 └──────────────────────────┘
 ```
 
 ---
 
-## Features
+## 🧭 Dynamic Routing & Specialized Executors
 
-### Intelligent Planning
-
-- Converts natural language requirements into structured implementation plans.
-- Identifies:
-  - Programming language
-  - Application type
-  - Dependencies
-  - Build requirements
-  - Runtime requirements
-
-### Dynamic Routing
-
-The Router Node analyzes planner output and selects the correct execution pathway.
-
-Supported categories:
-
-- Python scripts
-- Console applications
-- FastAPI applications
-- Flask applications
-- C projects
-- C++ projects
-- Rust projects
-
-### Specialized Executors
-
-#### Simple Executor
-
-Handles lightweight projects such as:
-
-- Python scripts
-- Utility programs
-- Command-line applications
-
-Features:
-
-- Safe command execution
-- Timeout protection
-- Process monitoring
-- Artifact collection
-
-#### Compiled Executor
-
-Handles compiled languages.
-
-Supported:
-
-- C
-- C++
-- Rust
-
-Features:
-
-- Compiler detection
-- Build automation
-- Compilation diagnostics
-- Executable validation
-
-#### Web Executor
-
-Handles server-based applications.
-
-Supported:
-
-- FastAPI
-- Flask
-
-Features:
-
-- Dependency installation
-- Automatic server launch
-- Health checks
-- Endpoint testing
-- OpenAPI validation
-
-### Critic Node
-
-The Critic Node introduces reflection into the workflow.
-
-Responsibilities:
-
-- Analyze execution results
-- Detect failures
-- Review generated artifacts
-- Suggest improvements
-- Improve system reliability
-
-### Toolchain Detection
-
-Verifies required development tools before execution.
-
-Checks may include:
-
-- Python
-- Pip
-- GCC/G++
-- Rust
-- Virtual environments
-- Framework dependencies
+| Executor | Target Technology & Languages | Key Capabilities |
+| :--- | :--- | :--- |
+| **`SimpleExecutor`** | Python scripts, CLI utilities, data processing scripts | Safe shell execution, process monitoring, output capture, process tree killing |
+| **`CompiledExecutor`** | C, C++, Rust, Go, Java | Automated compiler detection, build system automation, compilation diagnostics analysis |
+| **`WebExecutor`** | FastAPI, Flask, Streamlit web applications | Automated dependency resolution, background server spawning, health probes, OpenAPI validation |
 
 ---
 
-## Workflow
+## 💻 Executive Web Dashboard (`app.py`)
 
-### 1. User Requirement
+Run the Streamlit application to access the executive interface:
 
-Example:
-
-```text
-Create a FastAPI weather API that returns current weather for a city.
+```bash
+streamlit run app.py
 ```
 
-### 2. Planning
-
-The Planner Node creates:
-
-- Project structure
-- Implementation steps
-- Required files
-- Dependency list
-
-### 3. Routing
-
-The Router Node determines:
-
-```text
-Project Type: Web Service
-Framework: FastAPI
-
-Route → Web Executor
-```
-
-### 4. Execution
-
-Selected executor:
-
-- Generates code
-- Creates project files
-- Installs dependencies
-- Runs application
-
-### 5. Validation
-
-The system verifies:
-
-- Build success
-- Runtime success
-- Endpoint accessibility
-- Output correctness
-
-### 6. Critique
-
-The Critic Node evaluates results and suggests improvements.
+### Dashboard Features:
+1. **Studio Workspace**: Submit custom requirements or choose from **50+ prompt templates**. Monitor real-time step execution with live progress bars and streaming logs.
+2. **LangGraph DAG Workflow**: Visualize the live state machine execution graph, active node states, and step-by-step trace history.
+3. **Host Toolkit Detection**: View host system readiness for compilers (GCC, G++, Rust, Go, JDK), runtimes (Python, Node.js), and container engines (Docker).
+4. **Interactive Program Simulator & Web Lab**:
+   - **Console Simulator**: Run python scripts and compiled binaries with interactive `stdin` input support.
+   - **Live Web Lab**: Embedded iFrame preview for HTML/web apps, automated FastAPI/Flask server manager, Swagger documentation viewer, and live API endpoint probe.
 
 ---
 
-## Project Structure
+## 🚀 Quick Start Guide
+
+### Prerequisites
+- **Python**: `3.11` or higher
+- **Ollama** (Local LLM Provider): Recommended model `gemma4:31b-cloud` (or `qwen2.5-coder`, `llama3`)
+- *(Optional)* **Docker**: For running executions inside isolated sandbox containers
+
+### 1. Installation & Setup
+
+Clone the repository and install the dependencies:
+
+```bash
+# Clone repository
+git clone https://github.com/Shubham260904/AI_Dev_Agent.git
+cd AI_Dev_Agent
+
+# Create & activate virtual environment
+python -m venv .venv
+# On Windows:
+.venv\Scripts\activate
+# On Linux/macOS:
+source .venv/bin/activate
+
+# Install dependencies
+pip install -r requirements.txt
+```
+
+### 2. Environment Configuration
+
+Create a `.env` file in the root directory (or use defaults):
+
+```env
+OLLAMA_MODEL=gemma4:31b-cloud
+OLLAMA_BASE_URL=http://localhost:11434
+OLLAMA_TEMPERATURE=0
+```
+
+### 3. Launching the Agent
+
+#### Web Dashboard Interface:
+```bash
+streamlit run app.py
+```
+
+#### Command-Line Interface (CLI):
+```bash
+# Interactive mode
+python main.py
+
+# Run a specific requirement
+python main.py --requirement "Create a FastAPI weather service with GET /weather"
+
+# Execute a pre-packaged example prompt
+python main.py --example 1
+
+# List all built-in examples
+python main.py --list-examples
+
+# Run with verbose trace output
+python main.py --requirement "Write a C program for binary search" --verbose
+```
+
+---
+
+## 📁 Repository Structure
 
 ```text
 Ai_Dev_Agent/
+├── app.py                     # Streamlit Executive Dashboard & Web Workspace
+├── main.py                    # CLI Entry point with interactive & batch flags
+├── requirements.txt           # Project dependencies
+├── README.md                  # Project documentation
 │
 ├── src/
-│   └── agent/
-│       ├── graph.py
-│       ├── state.py
-│       │
-│       └── nodes/
-│           ├── planner.py
-│           ├── router.py
-│           ├── simple_executor.py
-│           ├── compiled_executor.py
-│           ├── web_executor.py
-│           ├── critic.py
-│           └── toolchain_detector.py
+│   ├── agent/
+│   │   ├── config.py          # LLM initialization (LangChain Ollama wrapper)
+│   │   ├── graph.py           # LangGraph DAG definition & conditional routing
+│   │   ├── state.py           # Canonical AgentState schema
+│   │   └── nodes/
+│   │       ├── planner.py     # Task decomposition & project classification
+│   │       ├── router.py      # Execution pathway router
+│   │       ├── simple_executor.py   # Script & CLI executor
+│   │       ├── compiled_executor.py # C/C++/Rust/Go/Java build executor
+│   │       └── web_executor.py      # FastAPI/Flask server executor & probe
+│   │
+│   ├── tools/
+│   │   ├── code_generator.py  # LLM code synthesis engine
+│   │   ├── docker_sandbox.py  # Containerized Docker execution sandbox
+│   │   ├── error_analyzer.py  # Traceback & AST error diagnostic engine
+│   │   ├── execution_manager.py # Host command runner with safety allow-list
+│   │   ├── file_manager.py    # Workspace file I/O & project isolation
+│   │   ├── fix_generator.py   # Self-healing code patch synthesis
+│   │   ├── library_manager.py # Package dependency resolver & host scanner
+│   │   └── project_manager.py # Project workspace management
+│   │
+│   └── utils/
+│       └── json_parser.py     # Robust JSON extractor for LLM responses
 │
-├── generated_projects/
-├── tests/
-├── requirements.txt
-├── README.md
-└── main.py
+├── mcp_servers/               # Model Context Protocol server implementations
+│   ├── filesystem_mcp.py
+│   └── terminal_mcp.py
+│
+└── generated_projects/        # Isolated output directory for created software
 ```
 
 ---
 
-## Technology Stack
+## 🔧 Technologies & Frameworks
 
-- Python 3.11+
-- LangGraph
-- LangChain
-- OpenAI / Azure OpenAI Compatible Models
-- FastAPI
-- Flask
-- GCC / G++
-- Rust Toolchain
-
----
-
-## Example Output
-
-```text
-Status: SUCCESS
-
-Plan Steps: 4
-
-Files Created:
-- main.py
-- requirements.txt
-
-Server Started Successfully
-
-Validation Results:
-✓ Dependency Installation
-✓ Server Startup
-✓ API Endpoint Test
-✓ OpenAPI Check
-```
+- **Core Framework**: Python 3.11+
+- **Agent Orchestration**: LangGraph, LangChain
+- **LLM Runtime**: Ollama (`langchain-ollama`)
+- **Web UI Engine**: Streamlit (Obsidian Glassmorphism Theme)
+- **Validation & Data**: Pydantic v2
+- **Supported Toolchains**: Python (Pip, Pytest), C/C++ (GCC/G++), Rust (`rustc`/`cargo`), Go, Java (JDK), Node.js
+- **Web Frameworks**: FastAPI, Flask, Streamlit
+- **Isolation & Safety**: Docker Engine API / CLI
 
 ---
 
-## Current Roadmap
+## 🔮 Roadmap & Future Enhancements
 
-### Completed
-
-- Planner Node
-- Router Node
-- Simple Executor
-- Compiled Executor
-- Web Executor
-- Dynamic Execution Routing
-
-### In Progress
-
-- Critic Node
-- Toolchain Detector
-
-### Future Enhancements
-
-- Conditional workflow branching
-- Retry mechanisms
-- Multi-agent collaboration
-- Memory systems
-- Advanced orchestration patterns
+- [x] LangGraph DAG workflow orchestration
+- [x] Dynamic execution routing & specialized executors
+- [x] Host environment toolkit detection & allow-list security
+- [x] Streamlit web dashboard with interactive simulation & web lab
+- [x] Error analysis & automated self-healing fix generator
+- [x] Isolated Docker Sandbox execution backend
+- [ ] Model Context Protocol (MCP) tool integration
+- [ ] Multi-agent peer debate & architecture code reviews
+- [ ] Long-term memory & project history persistence
 
 ---
 
-## Learning Objectives
-
-This project explores:
-
-- Autonomous software development
-- Workflow orchestration
-- AI planning systems
-- Dynamic routing architectures
-- Execution-aware agents
-- Reflection-based feedback loops
-
----
-
-## Author
+## 👤 Author
 
 **Shubham**
-
-Custom Software Engineering Associate
-
-GitHub: https://github.com/shubhamAcc2609
+- **Role**: Custom Software Engineering Associate
+- **GitHub**: [github.com/Shubham260904](https://github.com/Shubham260904)
 
 ---
 
-## License
+## 📄 License
 
-This project is intended for educational, research, and experimentation purposes.
+This project is open source and available for research, educational, and software engineering development purposes.
