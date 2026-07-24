@@ -288,7 +288,11 @@ def _kill_process_tree(proc: subprocess.Popen) -> None:
                 capture_output=True, check=False,
             )
         else:
-            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+            killpg = getattr(os, "killpg", None)
+            getpgid = getattr(os, "getpgid", None)
+            sigkill = getattr(signal, "SIGKILL", getattr(signal, "SIGTERM", 15))
+            if killpg and getpgid:
+                killpg(getpgid(proc.pid), sigkill)
     except (ProcessLookupError, OSError) as exc:
         logger.debug("Process cleanup skipped: %s", exc)
 

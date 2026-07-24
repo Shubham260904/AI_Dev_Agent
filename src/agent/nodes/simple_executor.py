@@ -46,6 +46,10 @@ OP_VERIFY = "verify"
 VALID_OPERATIONS = {OP_CREATE_FILE, OP_UPDATE_FILE, OP_RUN_COMMAND, OP_VERIFY}
 
 
+from src.observability import observe_agent
+
+
+@observe_agent("SimpleExecutor")
 def simple_executor_node(state: AgentState) -> dict:
     """
     Agentic LangGraph node for executing simple Python and CLI steps.

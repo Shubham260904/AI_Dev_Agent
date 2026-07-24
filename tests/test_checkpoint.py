@@ -190,6 +190,16 @@ class TestCheckpointSystem(unittest.TestCase):
         restored = self.manager.restore_workspace_files(cp)
         self.assertIn("restored.txt", restored)
 
+    def test_get_checkpoint_history(self):
+        """Verify CheckpointManager.get_checkpoint_history retrieves chronologically sorted records."""
+        self.manager.save_checkpoint(task_id="hist-task", stage="STAGE_1", state={"current_step": 1})
+        self.manager.save_checkpoint(task_id="hist-task", stage="STAGE_2", state={"current_step": 2})
+
+        history = self.manager.get_checkpoint_history("hist-task")
+        self.assertEqual(len(history), 2)
+        self.assertEqual(history[0].stage, "STAGE_1")
+        self.assertEqual(history[1].stage, "STAGE_2")
+
 
 if __name__ == "__main__":
     unittest.main()

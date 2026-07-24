@@ -93,6 +93,10 @@ SERVER_PATTERNS = (
 # Public node
 # ---------------------------------------------------------------------------
 
+from src.observability import observe_agent
+
+
+@observe_agent("WebExecutor")
 def web_executor_node(state: AgentState) -> dict:
     """Execute one step for a web-application project."""
     new_logs: List[str] = []
@@ -389,7 +393,11 @@ def _terminate_process_tree(proc: subprocess.Popen) -> None:
                 capture_output=True, check=False,
             )
         else:
-            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+            killpg = getattr(os, "killpg", None)
+            getpgid = getattr(os, "getpgid", None)
+            sigkill = getattr(signal, "SIGKILL", getattr(signal, "SIGTERM", 15))
+            if killpg and getpgid:
+                killpg(getpgid(proc.pid), sigkill)
     except (ProcessLookupError, OSError) as exc:
         logger.debug("Server termination skipped: %s", exc)
 

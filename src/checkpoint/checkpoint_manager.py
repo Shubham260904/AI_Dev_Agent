@@ -7,6 +7,7 @@ and workspace file recovery for AI Dev Agent.
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 from pathlib import Path
@@ -71,7 +72,7 @@ class CheckpointManager:
         if not task_id:
             task_id = "default_task"
 
-        state_dict = dict(state) if isinstance(state, dict) else {}
+        state_dict: Dict[str, Any] = dict(state) if isinstance(state, dict) else {}
         files_snapshot = self.capture_workspace_files()
 
         planner_output = {
@@ -83,8 +84,9 @@ class CheckpointManager:
             "needs_dependencies": state_dict.get("needs_dependencies"),
         }
 
-        executor_selection = state_dict.get("route")
-        logs = list(state_dict.get("logs", []))
+        executor_selection: Optional[str] = state_dict.get("route") if isinstance(state_dict.get("route"), str) else None
+        raw_logs = state_dict.get("logs", [])
+        logs: List[str] = list(raw_logs) if isinstance(raw_logs, (list, tuple, set)) else []
 
         meta = {
             "current_step": state_dict.get("current_step", 0),
@@ -117,6 +119,35 @@ class CheckpointManager:
         if not task_id:
             return None
         return self.storage.get_latest_checkpoint(task_id)
+
+    def get_checkpoint_history(self, task_id: str = "") -> List[CheckpointRecord]:
+        """
+        Retrieve list of checkpoints for a given task ID (or across all tasks if task_id is empty).
+        Checkpoints are returned in chronological order.
+        """
+        if task_id:
+            return self.storage.list_checkpoints(task_id)
+
+        # Fallback to 'default_task' or list across all task subdirectories
+        checkpoints = self.storage.list_checkpoints("default_task")
+        if checkpoints:
+            return checkpoints
+
+        if hasattr(self.storage, "base_dir") and isinstance(getattr(self.storage, "base_dir"), Path):
+            base_dir: Path = getattr(self.storage, "base_dir")
+            if base_dir.exists():
+                all_cps: List[CheckpointRecord] = []
+                for file in base_dir.rglob("*.json"):
+                    try:
+                        with open(file, "r", encoding="utf-8") as f:
+                            data = json.load(f)
+                            all_cps.append(CheckpointRecord(**data))
+                    except Exception:
+                        pass
+                all_cps.sort(key=lambda cp: cp.created_at)
+                return all_cps
+        return []
+
 
     def restore_checkpoint(
         self,

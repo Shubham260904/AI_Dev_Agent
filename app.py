@@ -1049,6 +1049,8 @@ def _run_agent_with_live_stepper(initial_state: AgentState, active_ws: Path) -> 
                 node_state = event[node_name]
 
                 latest_state.update(node_state)
+                latest_state["active_node"] = node_name
+                st.session_state["active_execution_state"] = latest_state
 
                 plan = latest_state.get("plan", []) or []
                 logs = latest_state.get("logs", []) or []
@@ -1605,11 +1607,13 @@ def _render_program_simulator(files: list, project_type: str) -> None:
 # Main Workspace Tabs Layout
 # ---------------------------------------------------------------------------
 
-tab_workspace, tab_dag, tab_tools, tab_lab = st.tabs([
+tab_workspace, tab_dashboard, tab_dag, tab_tools, tab_lab, tab_obs = st.tabs([
     "🚀 Studio Workspace",
+    "📊 Executive Live Dashboard",
     "🏗️ LangGraph DAG Workflow",
     "🛠️ Host Toolkit Detection",
     "🧪 Program Simulator & Web Lab",
+    "📊 Observability & Tracing",
 ])
 
 # ---------------------------------------------------------------------------
@@ -1759,6 +1763,18 @@ with tab_workspace:
             """,
             unsafe_allow_html=True,
         )
+
+
+# ---------------------------------------------------------------------------
+# TAB: EXECUTIVE LIVE DASHBOARD
+# ---------------------------------------------------------------------------
+
+with tab_dashboard:
+    try:
+        from src.dashboard import render_professional_dashboard
+        render_professional_dashboard(st.session_state.get("active_execution_state"))
+    except Exception as exc:
+        st.error(f"Error rendering dashboard: {exc}")
 
 
 # ---------------------------------------------------------------------------
@@ -1972,3 +1988,112 @@ with tab_lab:
             st.info("No executable project detected in current workspace results.")
     else:
         st.info("Run a prompt in the Studio Workspace first to test and simulate generated programs here.")
+
+
+# ---------------------------------------------------------------------------
+# TAB 5: OBSERVABILITY & TRACING
+# ---------------------------------------------------------------------------
+
+def _render_observability_dashboard() -> None:
+    st.markdown("### 📊 Enterprise Observability & End-to-End Tracing")
+    st.markdown("Real-time monitoring, structured execution logs, agent decisions, and token usage analytics.")
+
+    try:
+        from src.observability import ObservabilityManager
+        obs_mgr = ObservabilityManager.get_instance()
+        executions = obs_mgr.get_all_executions(limit=100)
+        logs = obs_mgr.filter_logs(limit=300)
+
+        # Overview Metrics
+        total_execs = len(executions)
+        total_logs = len(logs)
+        total_tokens = sum(l.llm_tokens.get("total_tokens", 0) for l in logs)
+        avg_time = (sum(l.execution_time_ms for l in logs) / total_logs) if total_logs > 0 else 0.0
+
+        col_m1, col_m2, col_m3, col_m4 = st.columns(4)
+        with col_m1:
+            st.metric("Total Executions Traced", total_execs)
+        with col_m2:
+            st.metric("Structured Log Entries", total_logs)
+        with col_m3:
+            st.metric("Total LLM Tokens Used", f"{total_tokens:,}")
+        with col_m4:
+            st.metric("Avg Node Exec Time", f"{avg_time:.1f} ms")
+
+        st.markdown("---")
+
+        col_search, col_exec, col_agent, col_export = st.columns([3, 3, 2, 2])
+        with col_search:
+            search_query = st.text_input("🔍 Search Logs", placeholder="Search decision, reasoning, input...", key="obs_search")
+        with col_exec:
+            exec_ids = ["All Executions"] + [e["execution_id"] for e in executions]
+            selected_exec = st.selectbox("Execution ID Trace", options=exec_ids, key="obs_exec_id")
+        with col_agent:
+            agent_options = ["All Agents", "Planner", "Router", "SimpleExecutor", "CompiledExecutor", "WebExecutor"]
+            selected_agent = st.selectbox("Filter Agent", options=agent_options, key="obs_agent_filter")
+        with col_export:
+            st.write("")
+            if st.button("📥 Export JSON", use_container_width=True, key="obs_export_btn"):
+                target_exec = selected_exec if selected_exec != "All Executions" else None
+                json_str = obs_mgr.export_to_json(execution_id=target_exec)
+                st.download_button(
+                    "💾 Download JSON",
+                    data=json_str,
+                    file_name=f"agent_observability_{target_exec or 'all'}.json",
+                    mime="application/json",
+                    use_container_width=True,
+                )
+
+        # Fetch filtered / searched logs
+        target_exec_id = selected_exec if selected_exec != "All Executions" else None
+        target_agent = selected_agent if selected_agent != "All Agents" else None
+
+        if search_query.strip():
+            filtered_logs = obs_mgr.search_logs(search_query.strip(), agent_name=target_agent, execution_id=target_exec_id)
+        else:
+            filtered_logs = obs_mgr.filter_logs(execution_id=target_exec_id, agent_name=target_agent, limit=200)
+
+        st.markdown("### ⏱️ Agent Execution Timeline")
+        if not filtered_logs:
+            st.info("No observability logs match the current search/filter criteria. Run a prompt in the Studio Workspace to generate traces.")
+            return
+
+        for idx, entry in enumerate(filtered_logs):
+            agent_badge_color = {
+                "Planner": "#fbbf24",
+                "Router": "#38bdf8",
+                "SimpleExecutor": "#4ade80",
+                "CompiledExecutor": "#f472b6",
+                "WebExecutor": "#a78bfa",
+            }.get(entry.agent_name, "#94a3b8")
+
+            title = f"[{entry.timestamp[:19]}] {entry.agent_name} — {entry.decision or 'Execution step'}"
+            with st.expander(title, expanded=(idx == 0)):
+                st.markdown(
+                    f"""
+                    <div style='display: flex; gap: 15px; margin-bottom: 8px; font-size: 0.85rem;'>
+                        <span><b>Execution ID:</b> <code>{entry.execution_id}</code></span>
+                        <span><b>Agent:</b> <span style='color: {agent_badge_color}; font-weight: 600;'>{entry.agent_name}</span></span>
+                        <span><b>Time:</b> {entry.execution_time_ms:.2f} ms</span>
+                        <span><b>Confidence:</b> {entry.confidence:.2f}</span>
+                        <span><b>Tokens:</b> {entry.llm_tokens.get('total_tokens', 0)}</span>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+                if entry.reasoning_summary:
+                    st.markdown(f"**Reasoning Summary:** {entry.reasoning_summary}")
+                col_in, col_out = st.columns(2)
+                with col_in:
+                    st.markdown("**Input Payload:**")
+                    st.json(entry.input)
+                with col_out:
+                    st.markdown("**Output Delta:**")
+                    st.json(entry.output)
+
+    except Exception as exc:
+        st.error(f"Could not load Observability Dashboard: {exc}")
+
+
+with tab_obs:
+    _render_observability_dashboard()

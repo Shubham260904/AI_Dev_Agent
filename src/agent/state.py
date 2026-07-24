@@ -26,9 +26,10 @@ class AgentState(TypedDict, total=False):
     individual nodes can return partial dicts without TypedDict complaining.
     """
 
-    # ─── Inputs ──────────────────────────────────────────────────────────
+    # ─── Inputs & Tracing ────────────────────────────────────────────────
     requirement: str                # The user's natural-language requirement
     user_feedback: Optional[str]    # Manual feedback from human-in-the-loop
+    execution_id: Optional[str]     # End-to-end trace execution identifier
 
     # ─── Memory ──────────────────────────────────────────────────────────
     task_id: Optional[str]          # Unique memory task identifier

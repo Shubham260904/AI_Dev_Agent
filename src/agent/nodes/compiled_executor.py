@@ -93,6 +93,10 @@ MISSING_COMPILER_SIGNALS = (
 # Public node
 # ---------------------------------------------------------------------------
 
+from src.observability import observe_agent
+
+
+@observe_agent("CompiledExecutor")
 def compiled_executor_node(state: AgentState) -> dict:
     """
     Execute a single step for a compiled-language project (C, C++, Rust, Go, Java).

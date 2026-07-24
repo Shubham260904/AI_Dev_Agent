@@ -306,7 +306,8 @@ def analyze_root_cause(
         ]
 
         response = llm.invoke(messages)
-        content = response.content if hasattr(response, "content") else str(response)
+        raw_content = response.content if hasattr(response, "content") else str(response)
+        content = raw_content if isinstance(raw_content, str) else str(raw_content)
 
         data = extract_json_object(content)
         if isinstance(data, dict) and "error_type" in data and "root_cause" in data:

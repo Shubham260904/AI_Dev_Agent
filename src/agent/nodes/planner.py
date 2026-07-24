@@ -140,10 +140,13 @@ Requirement: "A FastAPI endpoint that returns the current weather for a city"
 """
 
 
+from src.observability import observe_agent
+
 # ---------------------------------------------------------------------------
 # Public node
 # ---------------------------------------------------------------------------
 
+@observe_agent("Planner")
 def planner_node(state: AgentState) -> dict:
     """Generate (or revise) a plan and emit classification metadata."""
     logger.info("--- PLANNER NODE EXECUTING ---")

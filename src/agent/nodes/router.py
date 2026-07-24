@@ -48,6 +48,10 @@ VALID_ROUTES = {ROUTE_SIMPLE, ROUTE_COMPILED, ROUTE_WEB}
 # Public node
 # ---------------------------------------------------------------------------
 
+from src.observability import observe_agent
+
+
+@observe_agent("Router")
 def router_node(state: AgentState) -> dict:
     """
     Inspect the Planner's classification and choose an execution route.
