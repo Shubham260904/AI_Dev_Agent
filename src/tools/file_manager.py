@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 # Configuration
 # ---------------------------------------------------------------------------
 
-WORKSPACE_ROOT = Path("generated_projects/current_project")
+_active_workspace: Path = Path("generated_projects/proj_1_default")
 
 MAX_FILE_BYTES = 5 * 1024 * 1024   # 5 MB
 MAX_PATH_LENGTH = 255
@@ -53,14 +53,25 @@ _tracking_lock = threading.Lock()
 _created_files: Set[str] = set()
 
 
-# ---------------------------------------------------------------------------
-# Workspace
-# ---------------------------------------------------------------------------
+def set_active_workspace(path: Path | str) -> Path:
+    """Set the active project workspace path."""
+    global _active_workspace
+    resolved = Path(path).resolve()
+    resolved.mkdir(parents=True, exist_ok=True)
+    _active_workspace = resolved
+    return _active_workspace
+
+
+def get_active_workspace() -> Path:
+    """Get the resolved active project workspace path."""
+    global _active_workspace
+    _active_workspace.mkdir(parents=True, exist_ok=True)
+    return _active_workspace.resolve()
+
 
 def ensure_workspace() -> Path:
     """Create the workspace if missing and return its resolved absolute path."""
-    WORKSPACE_ROOT.mkdir(parents=True, exist_ok=True)
-    return WORKSPACE_ROOT.resolve()
+    return get_active_workspace()
 
 
 # ---------------------------------------------------------------------------

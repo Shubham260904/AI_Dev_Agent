@@ -83,8 +83,8 @@ ALLOWED_BINARIES = _load_allow_list()
 
 def ensure_workspace() -> Path:
     """Create the workspace if missing; return its resolved path."""
-    WORKSPACE_ROOT.mkdir(parents=True, exist_ok=True)
-    return WORKSPACE_ROOT.resolve()
+    from src.tools.file_manager import get_active_workspace
+    return get_active_workspace()
 
 
 def _is_inside(path: Path, root: Path) -> bool:
@@ -147,9 +147,16 @@ def normalize_command(command: str) -> str:
 
 # Shell metacharacters that enable real injection (we allow && / || / ; but
 # handle them by splitting sub-commands, not by passing them through).
-FORBIDDEN_METACHARS = ("`", "$(", ">", "<", "|", "\n", "\r")
+# Shell metacharacters that enable real injection (subshell execution and line breaks).
+# Note: Pipe '|' and file redirections '>', '>>', '<' are safe standard shell operations
+# and are permitted.
+FORBIDDEN_METACHARS = ("`", "$(", "\n", "\r")
 
-SEQUENCE_SPLIT_RE = re.compile(r"\s*(?:&&|\|\||;)\s*")
+# Sequence & Pipe operators: &&, ||, ;, |
+SEQUENCE_SPLIT_RE = re.compile(r"\s*(?:&&|\|\||;|\|)\s*")
+
+# Redirection pattern: matches > file, >> file, < file (including quoted filenames)
+REDIRECTION_RE = re.compile(r"(?:>>|>|<)\s*(?:\"[^\"]*\"|'[^']*'|\S+)")
 
 DANGEROUS_PATTERNS = (
     re.compile(r"\brm\s+-[rf]+\s+[/~*]", re.IGNORECASE),
@@ -186,7 +193,8 @@ def validate_command(command: str) -> Tuple[bool, str]:
     """
     Validate a command before execution.
 
-    Allows && / || / ; sequencing but validates each sub-command independently.
+    Allows && / || / ; / | sequencing and redirection (> / >> / <)
+    while validating each sub-command independently.
     Returns (is_valid, error_message).
     """
     if not isinstance(command, str):
@@ -214,8 +222,13 @@ def validate_command(command: str) -> Tuple[bool, str]:
             if pattern.search(sub):
                 return False, f"dangerous command blocked: {sub!r}"
 
+        # Strip file redirections (e.g. '> input.txt' or '< input.txt') before extracting executable tokens
+        clean_sub = REDIRECTION_RE.sub("", sub).strip()
+        if not clean_sub:
+            continue
+
         try:
-            tokens = shlex.split(sub, posix=not IS_WINDOWS)
+            tokens = shlex.split(clean_sub, posix=not IS_WINDOWS)
         except ValueError as exc:
             return False, f"unparseable sub-command {sub!r}: {exc}"
         if not tokens:
@@ -227,7 +240,6 @@ def validate_command(command: str) -> Tuple[bool, str]:
             os.path.basename(first).lower(),
         )
 
-        # cd is fine within a sequence — just directory navigation
         if binary == "cd":
             continue
 
@@ -285,12 +297,12 @@ def execute_command(
     command: str,
     timeout: int = DEFAULT_TIMEOUT_SEC,
     cwd: Optional[str] = None,
+    use_docker: bool = True,
 ) -> Tuple[bool, str, str]:
     """
-    Run a shell command inside the workspace.
+    Run a shell command inside the workspace or Docker sandbox.
 
-    Returns (success, stdout, stderr). On timeout, stderr includes a notice
-    and the process tree is killed.
+    Returns (success, stdout, stderr). On timeout, stderr includes a notice.
     """
     ok, msg = validate_command(command)
     if not ok:
@@ -308,6 +320,16 @@ def execute_command(
             return False, "", f"cwd must be inside workspace: {workspace}"
         if not cwd_path.exists():
             return False, "", f"cwd does not exist: {cwd_path}"
+
+    # Try Docker execution if requested / enabled
+    if use_docker:
+        from src.tools.docker_sandbox import is_docker_available, run_command_in_docker
+        if is_docker_available():
+            logger.info("Executing in Docker Sandbox for host safety: %r", command)
+            ok, out, err = run_command_in_docker(command, cwd_path, timeout=timeout)
+            return ok, _truncate(out), _truncate(err)
+        else:
+            logger.warning("Docker Sandbox requested but Docker daemon is unavailable. Falling back to local sandbox.")
 
     popen_kwargs = dict(
         shell=True,

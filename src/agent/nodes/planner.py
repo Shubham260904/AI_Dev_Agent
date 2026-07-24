@@ -16,11 +16,13 @@ import logging
 import re
 from typing import Any, Dict, List
 
+# pyrefly: ignore [missing-import]
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from src.agent.config import llm
 from src.agent.nodes.models import ArchitecturePlan
 from src.agent.state import AgentState
+from src.tools.file_manager import list_created_files
 from src.tools.library_manager import get_planner_context
 from src.utils.json_parser import extract_json_object
 
@@ -88,6 +90,8 @@ HARD RULES:
 7. Use `python -m uvicorn` to launch FastAPI/Starlette apps.
 8. HTML/CSS/static files are project_type "script". Verification is just
    confirming the files exist — don't run `python -m http.server`.
+9. WORKSPACE & LANGUAGE PRESERVATION:
+   If existing workspace files are provided (e.g., C/C++ files like main.cpp, swap.cpp), YOU MUST PRESERVE the project's language (language: "cpp" / "c", project_type: "compiled") and modify or update/create appropriate extensions (.cpp / .c). Never switch a C/C++ project to Python or .py files unless explicitly asked.
 
 OUTPUT (JSON only, no markdown fences):
 {
@@ -208,6 +212,16 @@ def _build_user_message(
         get_planner_context(),
         f"REQUIREMENT TO ANALYZE:\n{requirement}",
     ]
+
+    existing_files = list_created_files()
+    if existing_files:
+        files_str = "\n".join(f"  - {f}" for f in existing_files)
+        parts.append(
+            f"EXISTING WORKSPACE FILES:\n{files_str}\n\n"
+            "NOTE: This active workspace already contains existing code files. Preserve the existing programming language "
+            "(e.g. C++ if workspace contains .cpp/.c, Python if .py) and update or rename files using matching extensions. "
+            "Do NOT switch to Python or create .py files for a C/C++ project."
+        )
 
     if feedback:
         prev_plan = "\n".join(

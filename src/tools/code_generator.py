@@ -18,9 +18,11 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import List, Optional
 
+# pyrefly: ignore [missing-import]
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from src.agent.config import llm
+from src.utils.json_parser import extract_json_object
 
 logger = logging.getLogger(__name__)
 
@@ -111,12 +113,16 @@ ALREADY CREATED. Use them to write real, working content. Do not duplicate
 existing files — update them.
 
 FORBIDDEN:
-- Shell-based file writes: tee, touch, >, >>, heredocs.
-- Stdin tricks: `echo X | prog`, `prog <<EOF`, `cat in.txt | prog`.
-- Background process tricks: `&`, `nohup`, `disown`.
-- Redirection: `>`, `>>`, `<`, `2>&1`.
+- Shell-based file writes: tee, touch, heredocs.
+- Background process tricks: &, nohup, disown.
 - Duplicate files like app_new.py, main_v2.py, final_final.py.
 - Empty strings (use null) or markdown fences around the JSON.
+- Placeholder text in HTML/JS code (such as 'Question text will appear here', 'TODO', 'Item 1'). ALWAYS supply complete, working datasets (e.g. 5+ real quiz questions with options & correct answers).
+
+INTERACTIVE INPUT TESTING:
+- For scripts that call `input()` or expect stdin input, pass inputs via piping or file redirection, e.g.:
+  `echo "20" | python main.py` or `python main.py < input.txt`
+
 
 EXAMPLES:
 
@@ -263,31 +269,11 @@ _FENCE_RE = re.compile(
 def _extract_json(response_text: str) -> dict:
     """
     Pull a JSON object out of the LLM's response. Handles plain JSON,
-    markdown-fenced JSON, and stray <think> blocks.
+    markdown-fenced JSON, unescaped strings, and stray <think> blocks.
     """
     if not response_text:
         raise ValueError("Empty LLM response")
-
-    cleaned = _THINK_RE.sub("", response_text).strip()
-
-    # Try plain parse first
-    try:
-        return json.loads(cleaned)
-    except json.JSONDecodeError:
-        pass
-
-    # Try fenced code block
-    fence = _FENCE_RE.search(cleaned)
-    if fence:
-        try:
-            return json.loads(fence.group(1))
-        except json.JSONDecodeError:
-            pass
-
-    raise ValueError(
-        f"Could not parse JSON from LLM response. First 500 chars:\n"
-        f"{cleaned[:500]}"
-    )
+    return extract_json_object(response_text)
 
 
 # ---------------------------------------------------------------------------
